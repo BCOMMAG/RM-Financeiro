@@ -193,13 +193,13 @@ const AppShell: React.FC = () => {
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-[#1E1E1E] text-white">
       {/* Logo */}
-      <div className="px-5 py-6 border-b border-white/10 flex flex-col items-start">
+      <div className="bg-white px-5 py-5 border-b-2 border-[#D94E34] flex flex-col items-center text-center">
         <img
           src="/logo-sem-fundo.png"
           alt="Razuk & Martins"
-          className="h-11 w-auto object-contain mb-2"
+          className="h-16 w-auto max-w-[200px] object-contain mb-1.5"
         />
-        <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-medium">
+        <span className="text-[10px] uppercase tracking-[0.2em] text-[#5A5E66] font-semibold">
           Gestão Financeira
         </span>
       </div>

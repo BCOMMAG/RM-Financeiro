@@ -73,14 +73,14 @@ export const LoginView: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex flex-col justify-center items-center px-4 py-10">
       <div className="w-full max-w-md bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-sm overflow-hidden">
-        {/* Topo escuro com marca */}
-        <div className="bg-[#1E1E1E] px-8 py-7 flex flex-col items-center text-center border-b-4 border-[#D94E34]">
+        {/* Topo claro com marca em alto contraste */}
+        <div className="bg-white px-8 py-7 flex flex-col items-center text-center border-b-2 border-[#D94E34]">
           <img
             src="/logo-sem-fundo.png"
             alt="Razuk & Martins"
-            className="h-14 w-auto object-contain mb-3"
+            className="h-20 w-auto max-w-[240px] object-contain mb-2.5"
           />
-          <p className="text-xs tracking-[0.18em] uppercase text-[#CBD5E1] font-medium">
+          <p className="text-[11px] tracking-[0.18em] uppercase text-[#5A5E66] font-semibold">
             Controle Financeiro Corporativo
           </p>
         </div>
