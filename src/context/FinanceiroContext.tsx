@@ -73,6 +73,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [auditoriaLogs, setAuditoriaLogs] = useState<AuditoriaLog[]>([]);
 
   const reloadTimerRef = useRef<number | null>(null);
+  const sessionTrackerRef = useRef<{ userId: string; version: number } | null>(null);
 
   const loadData = useCallback(async (activeSession: Session | null) => {
     if (!activeSession) {
@@ -125,11 +126,43 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       if (!resolvedUser || !resolvedUser.ativo) {
+        if (sessionTrackerRef.current) {
+          sessionStorage.setItem(
+            'rm_session_kicked_msg',
+            'Seu acesso foi desativado pela gerência.'
+          );
+          sessionTrackerRef.current = null;
+          await supabase.auth.signOut();
+          setSession(null);
+        }
         setCurrentUser(null);
         setAccessDenied(true);
         setDataLoading(false);
         return;
       }
+
+      const incomingVersion = Number(resolvedUser.session_version ?? 1);
+      if (
+        sessionTrackerRef.current &&
+        sessionTrackerRef.current.userId === resolvedUser.id &&
+        incomingVersion > sessionTrackerRef.current.version
+      ) {
+        sessionStorage.setItem(
+          'rm_session_kicked_msg',
+          'Sua senha foi redefinida ou sua sessão foi encerrada pela gerência. Faça login novamente.'
+        );
+        sessionTrackerRef.current = null;
+        await supabase.auth.signOut();
+        setCurrentUser(null);
+        setSession(null);
+        setDataLoading(false);
+        return;
+      }
+
+      sessionTrackerRef.current = {
+        userId: resolvedUser.id,
+        version: incomingVersion,
+      };
 
       setCurrentUser(resolvedUser);
       setAccessDenied(false);
@@ -299,6 +332,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [loadData, session]);
 
   const signOut = useCallback(async () => {
+    sessionTrackerRef.current = null;
     await supabase.auth.signOut();
     setCurrentUser(null);
     setSession(null);

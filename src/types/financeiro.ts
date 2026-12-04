@@ -71,6 +71,7 @@ export interface UsuarioSistema {
   ativo: boolean;
   setores_permitidos: string[];
   permissoes: Permissoes;
+  session_version?: number;
   created_at: string;
   updated_at: string;
 }
