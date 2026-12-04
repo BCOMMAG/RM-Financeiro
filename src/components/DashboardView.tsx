@@ -260,20 +260,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h3>
           <div className="space-y-3.5">
             {resumo.porCentro.map((c) => {
-              const widthPct = Math.max((c.totalAtribuido / maxCentro) * 100, c.totalAtribuido > 0 ? 4 : 0);
+              const orcamento = Number(c.centro.orcamento_mensal || 0);
+              const refMax = orcamento > 0 ? Math.max(orcamento, c.totalAtribuido) : maxCentro;
+              const widthPct = Math.max(
+                (c.totalAtribuido / refMax) * 100,
+                c.totalAtribuido > 0 ? 4 : 0
+              );
+              const overBudget = orcamento > 0 && c.totalAtribuido > orcamento;
+              const nearBudget =
+                orcamento > 0 && !overBudget && c.totalAtribuido >= orcamento * 0.8;
+
               return (
                 <div key={c.centro.id}>
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="font-semibold text-[#1E1E1E]">
                       {c.centro.nome}{' '}
-                      <span className="font-normal text-[#5A5E66]">({c.percentualPadrao}% padrão)</span>
+                      <span className="font-normal text-[#5A5E66]">
+                        ({c.percentualPadrao}% padrão)
+                      </span>
                     </span>
-                    <span className="font-bold text-[#1E1E1E]">{formatCurrency(c.totalAtribuido)}</span>
+                    <span className="font-bold text-[#1E1E1E]">
+                      {formatCurrency(c.totalAtribuido)}
+                      {orcamento > 0 && (
+                        <span
+                          className={`ml-1.5 text-[11px] font-medium ${
+                            overBudget
+                              ? 'text-[#D94E34]'
+                              : nearBudget
+                                ? 'text-amber-600'
+                                : 'text-[#5A5E66]'
+                          }`}
+                        >
+                          / {formatCurrency(orcamento)}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   <div className="h-2 w-full bg-[#F8F9FA] border border-[#E2E8F0] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-[#1E1E1E] rounded-full transition-all duration-300"
-                      style={{ width: `${widthPct}%` }}
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        overBudget
+                          ? 'bg-[#D94E34]'
+                          : nearBudget
+                            ? 'bg-amber-500'
+                            : 'bg-[#1E1E1E]'
+                      }`}
+                      style={{ width: `${Math.min(widthPct, 100)}%` }}
                     />
                   </div>
                 </div>

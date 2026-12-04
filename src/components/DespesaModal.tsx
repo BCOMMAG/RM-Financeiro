@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Plus, Trash2, Upload, FileText, AlertCircle } from 'lucide-react';
+import { X, Plus, Trash2, Upload, FileText, AlertCircle, Clock, RotateCcw } from 'lucide-react';
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { useFinanceiro } from '../context/FinanceiroContext';
 import type {
   Despesa,
   DespesaRateio,
+  HistoricoMovimento,
   ModoRateio,
   StatusDespesa,
   TipoDespesa,
 } from '../types/financeiro';
-import { formatCurrency, MESES_PT } from '../utils/formatters';
+import { formatCurrency, formatDateTimeBR, MESES_PT } from '../utils/formatters';
+import { sincronizarNotificacoesDespesa } from '../utils/notificacoes';
 
 interface DespesaModalProps {
   open: boolean;
@@ -38,6 +40,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     formasPagamento,
     centrosCusto,
     participantes,
+    usuarios,
     despesaRateios,
     hasPerm,
     canAccessCentro,
@@ -53,10 +56,14 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
   const [competenciaAno, setCompetenciaAno] = useState(today.getFullYear());
   const [fornecedorId, setFornecedorId] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
-  const [solicitante, setSolicitante] = useState(currentUser?.nome ?? '');
+  const [solicitante, setSolicitante] = useState('');
+  const [solicitanteUsuarioId, setSolicitanteUsuarioId] = useState('');
+  const [aprovadorUsuarioId, setAprovadorUsuarioId] = useState('');
+  const [pagadorUsuarioId, setPagadorUsuarioId] = useState('');
   const [descricao, setDescricao] = useState('');
   const [valorLiquido, setValorLiquido] = useState('0');
   const [status, setStatus] = useState<StatusDespesa>('Solicitado');
+  const [motivoDevolucao, setMotivoDevolucao] = useState('');
   const [formaPagamentoId, setFormaPagamentoId] = useState('');
   const [modoRateio, setModoRateio] = useState<ModoRateio>('padrao');
   const [centroCustoId, setCentroCustoId] = useState('');
@@ -66,11 +73,19 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
   const [observacoes, setObservacoes] = useState('');
   const [comprovantePath, setComprovantePath] = useState<string | null>(null);
   const [comprovanteFile, setComprovanteFile] = useState<File | null>(null);
+  const [comprovantePgtoPath, setComprovantePgtoPath] = useState<string | null>(null);
+  const [comprovantePgtoFile, setComprovantePgtoFile] = useState<File | null>(null);
   const [rateioLinhas, setRateioLinhas] = useState<RateioLinhaForm[]>([]);
 
-  // Novo fornecedor rapido inline
+  // Cadastros rapidos inline
   const [showQuickForn, setShowQuickForn] = useState(false);
   const [quickFornNome, setQuickFornNome] = useState('');
+  const [showQuickCat, setShowQuickCat] = useState(false);
+  const [quickCatNome, setQuickCatNome] = useState('');
+  const [showQuickSolic, setShowQuickSolic] = useState(false);
+  const [quickSolicNome, setQuickSolicNome] = useState('');
+  const [showQuickForma, setShowQuickForma] = useState(false);
+  const [quickFormaNome, setQuickFormaNome] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -88,11 +103,34 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     [centrosCusto, canAccessCentro]
   );
 
+  const usuariosAtivosVisiveis = useMemo(
+    () => usuarios.filter((u) => u.ativo && !u.oculto),
+    [usuarios]
+  );
+
+  // Lista unificada de opcoes de solicitantes (participantes + usuarios ativos)
+  const solicitantesOpcoes = useMemo(() => {
+    const map = new Map<string, { nome: string; usuarioId: string | null }>();
+    for (const p of participantes.filter((x) => x.ativo)) {
+      map.set(p.nome.toLowerCase(), { nome: p.nome, usuarioId: p.usuario_id });
+    }
+    for (const u of usuariosAtivosVisiveis) {
+      if (!map.has(u.nome.toLowerCase())) {
+        map.set(u.nome.toLowerCase(), { nome: u.nome, usuarioId: u.id });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.nome.localeCompare(b.nome));
+  }, [participantes, usuariosAtivosVisiveis]);
+
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
     setComprovanteFile(null);
+    setComprovantePgtoFile(null);
     setShowQuickForn(false);
+    setShowQuickCat(false);
+    setShowQuickSolic(false);
+    setShowQuickForma(false);
 
     if (despesaEdit) {
       setTipo(despesaEdit.tipo);
@@ -103,9 +141,13 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       setFornecedorId(despesaEdit.fornecedor_id ?? '');
       setCategoriaId(despesaEdit.categoria_id ?? '');
       setSolicitante(despesaEdit.solicitante);
+      setSolicitanteUsuarioId(despesaEdit.solicitante_usuario_id ?? '');
+      setAprovadorUsuarioId(despesaEdit.aprovador_usuario_id ?? '');
+      setPagadorUsuarioId(despesaEdit.pagador_usuario_id ?? '');
       setDescricao(despesaEdit.descricao);
       setValorLiquido(String(despesaEdit.valor_liquido ?? 0));
       setStatus(despesaEdit.status);
+      setMotivoDevolucao(despesaEdit.motivo_devolucao ?? '');
       setFormaPagamentoId(despesaEdit.forma_pagamento_id ?? '');
       setModoRateio(despesaEdit.modo_rateio);
       setCentroCustoId(despesaEdit.centro_custo_id ?? '');
@@ -114,6 +156,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       setReembolsoPara(despesaEdit.reembolso_para ?? '');
       setObservacoes(despesaEdit.observacoes ?? '');
       setComprovantePath(despesaEdit.comprovante_path ?? null);
+      setComprovantePgtoPath(despesaEdit.comprovante_pagamento_path ?? null);
 
       const existingRat = despesaRateios
         .filter((r) => r.despesa_id === despesaEdit.id)
@@ -133,10 +176,12 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       setCompetenciaAno(now.getFullYear());
       setFornecedorId('');
       setCategoriaId(categorias.find((c) => c.ativo)?.id ?? '');
-      setSolicitante(currentUser?.nome ?? '');
+      setSolicitante(currentUser?.oculto ? 'Diretoria' : currentUser?.nome ?? '');
+      setSolicitanteUsuarioId(currentUser?.oculto ? '' : currentUser?.id ?? '');
       setDescricao('');
       setValorLiquido('');
       setStatus('Solicitado');
+      setMotivoDevolucao('');
       setFormaPagamentoId(formasPagamento.find((f) => f.ativo)?.id ?? '');
 
       const restritoASetor =
@@ -146,11 +191,19 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
         currentUser.setores_permitidos.length > 0;
 
       if (restritoASetor) {
+        const ccId = currentUser.setores_permitidos[0] ?? '';
+        const cc = centrosCusto.find((x) => x.id === ccId);
         setModoRateio('unico');
-        setCentroCustoId(currentUser.setores_permitidos[0] ?? '');
+        setCentroCustoId(ccId);
+        setAprovadorUsuarioId(cc?.aprovador_padrao_id ?? cc?.triagem_usuario_id ?? '');
+        setPagadorUsuarioId(cc?.pagador_padrao_id ?? '');
       } else {
         setModoRateio('padrao');
         setCentroCustoId(centroGeral?.id ?? '');
+        setAprovadorUsuarioId(
+          centroGeral?.aprovador_padrao_id ?? centroGeral?.triagem_usuario_id ?? ''
+        );
+        setPagadorUsuarioId(centroGeral?.pagador_padrao_id ?? '');
       }
 
       setParcelaAtual('');
@@ -158,6 +211,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       setReembolsoPara('');
       setObservacoes('');
       setComprovantePath(null);
+      setComprovantePgtoPath(null);
       setRateioLinhas([
         {
           key: crypto.randomUUID(),
@@ -180,6 +234,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     categorias,
     formasPagamento,
     centroGeral,
+    centrosCusto,
     centrosEspecificos,
     currentUser,
     despesaRateios,
@@ -188,7 +243,6 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
   if (!open) return null;
 
   const valorNum = Number(String(valorLiquido).replace(',', '.')) || 0;
-
   const somaRateio = rateioLinhas.reduce(
     (acc, l) => acc + (Number(String(l.percentual).replace(',', '.')) || 0),
     0
@@ -197,9 +251,24 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
   const handleFornecedorChange = (id: string) => {
     setFornecedorId(id);
     const f = fornecedores.find((x) => x.id === id);
-    if (f?.categoria_id) {
-      setCategoriaId(f.categoria_id);
+    if (f?.categoria_id) setCategoriaId(f.categoria_id);
+  };
+
+  const handleCentroChange = (id: string) => {
+    setCentroCustoId(id);
+    const cc = centrosCusto.find((x) => x.id === id);
+    if (cc && !despesaEdit) {
+      setAprovadorUsuarioId(cc.aprovador_padrao_id ?? cc.triagem_usuario_id ?? '');
+      setPagadorUsuarioId(cc.pagador_padrao_id ?? '');
     }
+  };
+
+  const handleSolicitanteSelect = (nomeVal: string) => {
+    setSolicitante(nomeVal);
+    const opt = solicitantesOpcoes.find(
+      (o) => o.nome.toLowerCase() === nomeVal.toLowerCase()
+    );
+    setSolicitanteUsuarioId(opt?.usuarioId ?? '');
   };
 
   const handleQuickCreateFornecedor = async () => {
@@ -213,11 +282,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       })
       .select()
       .single();
-
-    if (error) {
-      setErrorMsg(`Erro ao criar fornecedor: ${error.message}`);
-      return;
-    }
+    if (error) return setErrorMsg(`Erro ao criar fornecedor: ${error.message}`);
     await registrarAuditoria('fornecedores', 'criar', data.id, { nome: data.nome });
     await refreshAll();
     setFornecedorId(data.id);
@@ -225,32 +290,84 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     setShowQuickForn(false);
   };
 
+  const handleQuickCreateCategoria = async () => {
+    if (!quickCatNome.trim()) return;
+    const { data, error } = await supabase
+      .from('categorias')
+      .insert({
+        nome: quickCatNome.trim(),
+        cor: '#D94E34',
+        ordem: categorias.length + 1,
+        ativo: true,
+      })
+      .select()
+      .single();
+    if (error) return setErrorMsg(`Erro ao criar categoria: ${error.message}`);
+    await registrarAuditoria('categorias', 'criar', data.id, { nome: data.nome });
+    await refreshAll();
+    setCategoriaId(data.id);
+    setQuickCatNome('');
+    setShowQuickCat(false);
+  };
+
+  const handleQuickCreateSolicitante = async () => {
+    if (!quickSolicNome.trim()) return;
+    const { data, error } = await supabase
+      .from('participantes')
+      .insert({
+        nome: quickSolicNome.trim(),
+        ativo: true,
+      })
+      .select()
+      .single();
+    if (error) return setErrorMsg(`Erro ao cadastrar solicitante: ${error.message}`);
+    await registrarAuditoria('participantes', 'criar', data.id, { nome: data.nome });
+    await refreshAll();
+    setSolicitante(data.nome);
+    setSolicitanteUsuarioId('');
+    setQuickSolicNome('');
+    setShowQuickSolic(false);
+  };
+
+  const handleQuickCreateForma = async () => {
+    if (!quickFormaNome.trim()) return;
+    const { data, error } = await supabase
+      .from('formas_pagamento')
+      .insert({
+        nome: quickFormaNome.trim(),
+        ordem: formasPagamento.length + 1,
+        ativo: true,
+      })
+      .select()
+      .single();
+    if (error) return setErrorMsg(`Erro ao criar forma de pagamento: ${error.message}`);
+    await registrarAuditoria('formas_pagamento', 'criar', data.id, { nome: data.nome });
+    await refreshAll();
+    setFormaPagamentoId(data.id);
+    setQuickFormaNome('');
+    setShowQuickForma(false);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!descricao.trim()) {
-      setErrorMsg('Informe a descrição da despesa.');
-      return;
-    }
-    if (valorNum < 0) {
-      setErrorMsg('O valor não pode ser negativo.');
-      return;
+    if (!descricao.trim()) return setErrorMsg('Informe a descrição da despesa.');
+    if (valorNum < 0) return setErrorMsg('O valor não pode ser negativo.');
+    if (status === 'Devolvido' && !motivoDevolucao.trim()) {
+      return setErrorMsg('Informe o motivo da devolução para o solicitante corrigir.');
     }
     if (modoRateio === 'unico' && !centroCustoId) {
-      setErrorMsg('Selecione o centro de custo para o rateio único.');
-      return;
+      return setErrorMsg('Selecione o centro de custo para o rateio único.');
     }
     if (modoRateio === 'personalizado') {
       if (rateioLinhas.length === 0) {
-        setErrorMsg('Adicione ao menos uma linha no rateio diferenciado.');
-        return;
+        return setErrorMsg('Adicione ao menos uma linha no rateio diferenciado.');
       }
       if (Math.abs(somaRateio - 100) > 0.05) {
-        setErrorMsg(
+        return setErrorMsg(
           `A soma dos percentuais do rateio diferenciado deve ser 100% (atual: ${somaRateio.toFixed(2)}%).`
         );
-        return;
       }
     }
 
@@ -263,10 +380,51 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
         const { error: upErr } = await supabase.storage
           .from(STORAGE_BUCKET)
           .upload(fileName, comprovanteFile, { upsert: true });
-        if (upErr) {
-          throw new Error(`Falha ao enviar anexo: ${upErr.message}`);
-        }
+        if (upErr) throw new Error(`Falha ao enviar anexo: ${upErr.message}`);
         uploadedPath = fileName;
+      }
+
+      let uploadedPgtoPath = comprovantePgtoPath;
+      if (comprovantePgtoFile) {
+        const ext = comprovantePgtoFile.name.split('.').pop() || 'pdf';
+        const fileName = `${competenciaAno}/${competenciaMes}/pgto_${crypto.randomUUID()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .upload(fileName, comprovantePgtoFile, { upsert: true });
+        if (upErr) throw new Error(`Falha ao enviar comprovante de pagamento: ${upErr.message}`);
+        uploadedPgtoPath = fileName;
+      }
+
+      const historicoAtual: HistoricoMovimento[] = Array.isArray(
+        despesaEdit?.historico_movimentacao
+      )
+        ? [...despesaEdit.historico_movimentacao]
+        : [];
+
+      const atorNome = currentUser?.oculto ? 'Sistema' : currentUser?.nome || 'Sistema';
+      if (!despesaEdit) {
+        historicoAtual.push({
+          data: new Date().toISOString(),
+          ator: atorNome,
+          acao: 'Solicitação criada',
+          detalhe: `${formatCurrency(valorNum)} (${status})`,
+        });
+      } else if (despesaEdit.status !== status) {
+        historicoAtual.push({
+          data: new Date().toISOString(),
+          ator: atorNome,
+          acao: `Status alterado: ${despesaEdit.status} → ${status}`,
+          detalhe: status === 'Devolvido' ? motivoDevolucao.trim() : undefined,
+        });
+      } else if (
+        despesaEdit.aprovador_usuario_id !== (aprovadorUsuarioId || null) ||
+        despesaEdit.pagador_usuario_id !== (pagadorUsuarioId || null)
+      ) {
+        historicoAtual.push({
+          data: new Date().toISOString(),
+          ator: atorNome,
+          acao: 'Responsável redirecionado',
+        });
       }
 
       const payload = {
@@ -281,10 +439,14 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
         competencia_ano: competenciaAno,
         categoria_id: categoriaId || null,
         fornecedor_id: fornecedorId || null,
-        solicitante: solicitante.trim() || currentUser?.nome || 'Sistema',
+        solicitante: solicitante.trim() || atorNome,
+        solicitante_usuario_id: solicitanteUsuarioId || null,
+        aprovador_usuario_id: aprovadorUsuarioId || null,
+        pagador_usuario_id: pagadorUsuarioId || null,
         descricao: descricao.trim(),
         valor_liquido: valorNum,
         status,
+        motivo_devolucao: status === 'Devolvido' ? motivoDevolucao.trim() : null,
         forma_pagamento_id: formaPagamentoId || null,
         modo_rateio: modoRateio,
         centro_custo_id:
@@ -298,6 +460,8 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
         reembolso_para: reembolsoPara.trim() || null,
         observacoes: observacoes.trim() || null,
         comprovante_path: uploadedPath,
+        comprovante_pagamento_path: uploadedPgtoPath,
+        historico_movimentacao: historicoAtual,
         updated_by: currentUser?.auth_user_id ?? null,
         ...(despesaEdit ? {} : { created_by: currentUser?.auth_user_id ?? null }),
       };
@@ -336,6 +500,32 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
           const { error: ratErr } = await supabase.from('despesa_rateios').insert(rows);
           if (ratErr) throw ratErr;
         }
+
+        const isRedir = Boolean(
+          despesaEdit &&
+            (despesaEdit.aprovador_usuario_id !== payload.aprovador_usuario_id ||
+              despesaEdit.pagador_usuario_id !== payload.pagador_usuario_id)
+        );
+        if (!despesaEdit || despesaEdit.status !== status || isRedir) {
+          await sincronizarNotificacoesDespesa({
+            despesa: {
+              id: targetId,
+              descricao: payload.descricao,
+              valor_liquido: payload.valor_liquido,
+              status: payload.status,
+              centro_custo_id: payload.centro_custo_id,
+              solicitante: payload.solicitante,
+              solicitante_usuario_id: payload.solicitante_usuario_id,
+              aprovador_usuario_id: payload.aprovador_usuario_id,
+              pagador_usuario_id: payload.pagador_usuario_id,
+              motivo_devolucao: payload.motivo_devolucao,
+            },
+            remetenteId: currentUser?.id ?? null,
+            centrosCusto,
+            usuarios,
+            isRedirecionamento: isRedir,
+          });
+        }
       }
 
       await registrarAuditoria(
@@ -353,12 +543,14 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       await refreshAll();
       onClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erro ao salvar despesa.';
-      setErrorMsg(msg);
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao salvar despesa.');
     } finally {
       setSaving(false);
     }
   };
+
+  const canQuickCat = hasPerm('categorias_criar') || hasPerm('configuracoes_editar');
+  const canQuickSolic = hasPerm('solicitantes_criar') || hasPerm('configuracoes_editar');
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
@@ -499,21 +691,51 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">Categoria</label>
-              <select
-                value={categoriaId}
-                onChange={(e) => setCategoriaId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
-              >
-                <option value="">Selecione...</option>
-                {categorias
-                  .filter((c) => c.ativo || c.id === categoriaId)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nome}
-                    </option>
-                  ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-[#1E1E1E]">Categoria</label>
+                {canQuickCat && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickCat(!showQuickCat)}
+                    className="text-[11px] font-semibold text-[#D94E34] hover:underline"
+                  >
+                    {showQuickCat ? 'Cancelar' : '+ Nova categoria rápida'}
+                  </button>
+                )}
+              </div>
+              {showQuickCat ? (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={quickCatNome}
+                    onChange={(e) => setQuickCatNome(e.target.value)}
+                    placeholder="Nome da categoria..."
+                    className="flex-1 px-3 py-2 text-sm border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#D94E34]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickCreateCategoria}
+                    className="px-3 py-2 bg-[#D94E34] text-white text-xs font-semibold rounded-md hover:bg-[#C24129]"
+                  >
+                    Salvar
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={categoriaId}
+                  onChange={(e) => setCategoriaId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
+                >
+                  <option value="">Selecione...</option>
+                  {categorias
+                    .filter((c) => c.ativo || c.id === categoriaId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nome}
+                      </option>
+                    ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -530,15 +752,55 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">Solicitante</label>
-              <input
-                type="text"
-                value={solicitante}
-                onChange={(e) => setSolicitante(e.target.value)}
-                placeholder="Ex.: Maiara / Diretoria"
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-[#1E1E1E]">Solicitante</label>
+                {canQuickSolic && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickSolic(!showQuickSolic)}
+                    className="text-[11px] font-semibold text-[#D94E34] hover:underline"
+                  >
+                    {showQuickSolic ? 'Cancelar' : '+ Novo solicitante'}
+                  </button>
+                )}
+              </div>
+              {showQuickSolic ? (
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={quickSolicNome}
+                    onChange={(e) => setQuickSolicNome(e.target.value)}
+                    placeholder="Nome..."
+                    className="flex-1 px-2.5 py-2 text-sm border border-[#E2E8F0] rounded-md focus:outline-none focus:border-[#D94E34]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickCreateSolicitante}
+                    className="px-2.5 py-2 bg-[#D94E34] text-white text-xs font-semibold rounded-md"
+                  >
+                    OK
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={solicitante}
+                  onChange={(e) => handleSolicitanteSelect(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
+                >
+                  <option value="">Selecione...</option>
+                  {solicitante &&
+                    !solicitantesOpcoes.some(
+                      (o) => o.nome.toLowerCase() === solicitante.toLowerCase()
+                    ) && <option value={solicitante}>{solicitante}</option>}
+                  {solicitantesOpcoes.map((o) => (
+                    <option key={o.nome} value={o.nome}>
+                      {o.nome}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -559,25 +821,55 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34] font-semibold"
               />
             </div>
+
             <div>
-              <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">
-                Forma de Pagamento
-              </label>
-              <select
-                value={formaPagamentoId}
-                onChange={(e) => setFormaPagamentoId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
-              >
-                <option value="">Selecione...</option>
-                {formasPagamento
-                  .filter((f) => f.ativo || f.id === formaPagamentoId)
-                  .map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nome}
-                    </option>
-                  ))}
-              </select>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-[#1E1E1E]">Forma Pgto</label>
+                {hasPerm('configuracoes_editar') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickForma(!showQuickForma)}
+                    className="text-[11px] font-semibold text-[#D94E34] hover:underline"
+                  >
+                    {showQuickForma ? 'Cancelar' : '+ Nova'}
+                  </button>
+                )}
+              </div>
+              {showQuickForma ? (
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={quickFormaNome}
+                    onChange={(e) => setQuickFormaNome(e.target.value)}
+                    placeholder="Forma..."
+                    className="flex-1 px-2.5 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleQuickCreateForma}
+                    className="px-2.5 py-2 bg-[#D94E34] text-white text-xs font-semibold rounded-md"
+                  >
+                    OK
+                  </button>
+                </div>
+              ) : (
+                <select
+                  value={formaPagamentoId}
+                  onChange={(e) => setFormaPagamentoId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
+                >
+                  <option value="">Selecione...</option>
+                  {formasPagamento
+                    .filter((f) => f.ativo || f.id === formaPagamentoId)
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.nome}
+                      </option>
+                    ))}
+                </select>
+              )}
             </div>
+
             <div>
               <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">Status</label>
               <select
@@ -586,6 +878,9 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
               >
                 <option value="Solicitado">Solicitado</option>
+                {(hasPerm('despesas_aprovar') || status === 'Devolvido') && (
+                  <option value="Devolvido">Devolvido p/ Correção</option>
+                )}
                 {(hasPerm('despesas_aprovar') || status === 'Aprovado') && (
                   <option value="Aprovado">Aprovado</option>
                 )}
@@ -597,6 +892,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 )}
               </select>
             </div>
+
             <div>
               <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">Vencimento</label>
               <input
@@ -607,6 +903,23 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
               />
             </div>
           </div>
+
+          {status === 'Devolvido' && (
+            <div className="p-3.5 rounded-md bg-amber-50 border border-amber-200 space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                <RotateCcw className="w-3.5 h-3.5 text-[#D94E34]" />
+                Motivo da Devolução para Correção *
+              </label>
+              <input
+                type="text"
+                required
+                value={motivoDevolucao}
+                onChange={(e) => setMotivoDevolucao(e.target.value)}
+                placeholder="Ex.: Falta anexar nota fiscal ou conferir valor líquido..."
+                className="w-full px-3 py-2 text-xs bg-white border border-amber-300 rounded-md"
+              />
+            </div>
+          )}
 
           {/* Configuracao de Rateio */}
           <div className="p-4 rounded-lg bg-[#F8F9FA] border border-[#E2E8F0] space-y-3">
@@ -668,7 +981,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 </label>
                 <select
                   value={centroCustoId}
-                  onChange={(e) => setCentroCustoId(e.target.value)}
+                  onChange={(e) => handleCentroChange(e.target.value)}
                   className="w-full md:w-1/2 px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34]"
                 >
                   <option value="">Selecione o setor...</option>
@@ -816,10 +1129,50 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Fluxo de Responsaveis (Redirecionamento) */}
+            <div className="pt-2 border-t border-[#E2E8F0] grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-[#1E1E1E] mb-1">
+                  Responsável pela Aprovação
+                </label>
+                <select
+                  disabled={!hasPerm('despesas_redirecionar')}
+                  value={aprovadorUsuarioId}
+                  onChange={(e) => setAprovadorUsuarioId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-md bg-white disabled:bg-slate-100"
+                >
+                  <option value="">Padrão do setor / Gerência</option>
+                  {usuariosAtivosVisiveis.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#1E1E1E] mb-1">
+                  Responsável pelo Pagamento
+                </label>
+                <select
+                  disabled={!hasPerm('despesas_redirecionar')}
+                  value={pagadorUsuarioId}
+                  onChange={(e) => setPagadorUsuarioId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs border border-[#E2E8F0] rounded-md bg-white disabled:bg-slate-100"
+                >
+                  <option value="">Padrão do setor / Gerência</option>
+                  {usuariosAtivosVisiveis.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
-          {/* Situacoes atipicas e anexo */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Situacoes atipicas e anexos */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">Parcela Nº</label>
@@ -829,7 +1182,7 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                   value={parcelaAtual}
                   onChange={(e) => setParcelaAtual(e.target.value)}
                   placeholder="Ex: 1"
-                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  className="w-full px-2.5 py-2 text-xs border border-[#E2E8F0] rounded-md"
                 />
               </div>
               <div>
@@ -840,37 +1193,37 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                   value={parcelaTotal}
                   onChange={(e) => setParcelaTotal(e.target.value)}
                   placeholder="Ex: 3"
-                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                  className="w-full px-2.5 py-2 text-xs border border-[#E2E8F0] rounded-md"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">
-                Reembolso para (se aplicável)
+                Reembolso para
               </label>
               <input
                 type="text"
                 list="participantes-datalist"
                 value={reembolsoPara}
                 onChange={(e) => setReembolsoPara(e.target.value)}
-                placeholder="Nome de sócio/colaborador"
-                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md"
+                placeholder="Sócio/colaborador"
+                className="w-full px-3 py-2 text-xs border border-[#E2E8F0] rounded-md"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">
-                Comprovante / NF
+                NF / Boleto (Solicitação)
               </label>
-              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-[#CBD5E1] rounded-md cursor-pointer hover:border-[#D94E34] bg-[#F8F9FA]">
-                <Upload className="w-4 h-4 text-[#D94E34] shrink-0" />
+              <label className="flex items-center gap-1.5 px-2.5 py-2 text-xs border border-dashed border-[#CBD5E1] rounded-md cursor-pointer hover:border-[#D94E34] bg-[#F8F9FA]">
+                <Upload className="w-3.5 h-3.5 text-[#D94E34] shrink-0" />
                 <span className="truncate text-[#5A5E66]">
                   {comprovanteFile
                     ? comprovanteFile.name
                     : comprovantePath
-                      ? 'Anexo salvo (clique para trocar)'
-                      : 'Anexar PDF ou imagem'}
+                      ? 'NF vinculada (trocar)'
+                      : 'Anexar NF/Boleto'}
                 </span>
                 <input
                   type="file"
@@ -879,11 +1232,28 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                   onChange={(e) => setComprovanteFile(e.target.files?.[0] ?? null)}
                 />
               </label>
-              {comprovantePath && !comprovanteFile && (
-                <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-emerald-700">
-                  <FileText className="w-3 h-3" /> Comprovante vinculado
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#1E1E1E] mb-1">
+                Comprovante de Pgto
+              </label>
+              <label className="flex items-center gap-1.5 px-2.5 py-2 text-xs border border-dashed border-[#CBD5E1] rounded-md cursor-pointer hover:border-[#D94E34] bg-[#F8F9FA]">
+                <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="truncate text-[#5A5E66]">
+                  {comprovantePgtoFile
+                    ? comprovantePgtoFile.name
+                    : comprovantePgtoPath
+                      ? 'Recibo salvo (trocar)'
+                      : 'Anexar PIX/Recibo'}
                 </span>
-              )}
+                <input
+                  type="file"
+                  accept=".pdf,image/*"
+                  className="hidden"
+                  onChange={(e) => setComprovantePgtoFile(e.target.files?.[0] ?? null)}
+                />
+              </label>
             </div>
           </div>
 
@@ -897,6 +1267,28 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
               className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md resize-none focus:outline-none focus:border-[#D94E34]"
             />
           </div>
+
+          {/* Timeline de movimentacao */}
+          {despesaEdit &&
+            Array.isArray(despesaEdit.historico_movimentacao) &&
+            despesaEdit.historico_movimentacao.length > 0 && (
+              <div className="p-3.5 rounded-lg bg-[#F8F9FA] border border-[#E2E8F0]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#5A5E66] mb-2 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" /> Histórico da Despesa
+                </p>
+                <ul className="space-y-1.5 max-h-28 overflow-y-auto">
+                  {despesaEdit.historico_movimentacao.map((h, i) => (
+                    <li key={i} className="text-[11px] text-[#2D3139] flex items-start gap-2">
+                      <span className="text-[#5A5E66] shrink-0">{formatDateTimeBR(h.data)}</span>
+                      <span>
+                        <strong className="text-[#1E1E1E]">{h.ator}</strong>: {h.acao}
+                        {h.detalhe ? ` — ${h.detalhe}` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E2E8F0]">
             <button

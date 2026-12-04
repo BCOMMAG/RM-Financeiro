@@ -1,4 +1,5 @@
 import React from 'react';
+import { RotateCcw } from 'lucide-react';
 import type { StatusDespesa } from '../types/financeiro';
 
 interface StatusStepperProps {
@@ -23,6 +24,15 @@ export const StatusStepper: React.FC<StatusStepperProps> = ({
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-[#5A5E66] border border-[#E2E8F0]">
         <span className="w-1.5 h-1.5 rounded-full bg-[#5A5E66]" />
         Cancelado
+      </span>
+    );
+  }
+
+  if (status === 'Devolvido') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300">
+        <RotateCcw className="w-3 h-3 text-[#D94E34]" />
+        Devolvido p/ Correção
       </span>
     );
   }
@@ -63,11 +73,7 @@ export const StatusStepper: React.FC<StatusStepperProps> = ({
               type="button"
               disabled={!clickable}
               onClick={() => clickable && onAdvance?.(step)}
-              title={
-                clickable
-                  ? `Clique para avançar para ${step}`
-                  : step
-              }
+              title={clickable ? `Clique para avançar para ${step}` : step}
               className={`inline-flex items-center gap-1 rounded-md transition-all ${
                 compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
               } ${pillClass} ${

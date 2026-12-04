@@ -9,6 +9,7 @@ import type {
   DespesaRateio,
   FormaPagamento,
   Fornecedor,
+  Notificacao,
   Participante,
   Permissoes,
   UsuarioSistema,
@@ -32,6 +33,7 @@ interface FinanceiroContextValue {
   despesas: Despesa[];
   despesaRateios: DespesaRateio[];
   usuarios: UsuarioSistema[];
+  notificacoes: Notificacao[];
   auditoriaLogs: AuditoriaLog[];
 
   hasPerm: (perm: keyof Permissoes) => boolean;
@@ -70,6 +72,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [despesaRateios, setDespesaRateios] = useState<DespesaRateio[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioSistema[]>([]);
+  const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
   const [auditoriaLogs, setAuditoriaLogs] = useState<AuditoriaLog[]>([]);
 
   const reloadTimerRef = useRef<number | null>(null);
@@ -176,6 +179,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         despRes,
         ratRes,
         usrAllRes,
+        notifRes,
         audRes,
       ] = await Promise.all([
         supabase.from('categorias').select('*').order('ordem', { ascending: true }),
@@ -191,6 +195,12 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         supabase.from('despesa_rateios').select('*'),
         supabase.from('usuarios').select('*').order('nome', { ascending: true }),
         supabase
+          .from('notificacoes')
+          .select('*')
+          .order('resolvida', { ascending: true })
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase
           .from('auditoria_logs')
           .select('*')
           .order('created_at', { ascending: false })
@@ -205,6 +215,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (despRes.data) setDespesas(despRes.data as Despesa[]);
       if (ratRes.data) setDespesaRateios(ratRes.data as DespesaRateio[]);
       if (usrAllRes.data) setUsuarios(usrAllRes.data as UsuarioSistema[]);
+      if (notifRes.data) setNotificacoes(notifRes.data as Notificacao[]);
       if (audRes.data) setAuditoriaLogs(audRes.data as AuditoriaLog[]);
 
       setLastSyncedAt(new Date());
@@ -356,6 +367,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       despesas,
       despesaRateios,
       usuarios,
+      notificacoes,
       auditoriaLogs,
       hasPerm,
       canAccessCentro,
@@ -381,6 +393,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       despesas,
       despesaRateios,
       usuarios,
+      notificacoes,
       auditoriaLogs,
       hasPerm,
       canAccessCentro,

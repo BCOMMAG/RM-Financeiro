@@ -15,6 +15,7 @@ import {
   Wifi,
   WifiOff,
   AlertTriangle,
+  Bell,
 } from 'lucide-react';
 import { FinanceiroProvider, useFinanceiro } from './context/FinanceiroContext';
 import {
@@ -33,6 +34,7 @@ import { FornecedoresView } from './components/FornecedoresView';
 import { AcessosView } from './components/AcessosView';
 import { ConfiguracoesView } from './components/ConfiguracoesView';
 import { AuditoriaView } from './components/AuditoriaView';
+import { PendenciasView } from './components/PendenciasView';
 import { DespesaModal } from './components/DespesaModal';
 
 const NAV_ITEMS: {
@@ -42,6 +44,7 @@ const NAV_ITEMS: {
   perm?: keyof Permissoes;
 }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard' },
+  { id: 'pendencias', label: 'Pendências & Alertas', icon: Bell, perm: 'despesas_ver' },
   { id: 'fixas', label: 'Despesas Fixas', icon: Repeat, perm: 'despesas_ver' },
   { id: 'variaveis', label: 'Despesas Variáveis', icon: Zap, perm: 'despesas_ver' },
   { id: 'rateio', label: 'Rateio & Centros', icon: PieChart, perm: 'despesas_ver' },
@@ -62,10 +65,19 @@ const AppShell: React.FC = () => {
     realtimeStatus,
     lastSyncedAt,
     despesas,
+    notificacoes,
     hasPerm,
     refreshAll,
     signOut,
   } = useFinanceiro();
+
+  const minhasPendenciasCount = useMemo(
+    () =>
+      notificacoes.filter(
+        (n) => !n.resolvida && n.destinatario_usuario_id === currentUser?.id
+      ).length,
+    [notificacoes, currentUser]
+  );
 
   const now = new Date();
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -227,11 +239,17 @@ const AppShell: React.FC = () => {
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{item.label}</span>
               </span>
-              {active && (
-                <span
-                  className="inline-block w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-white"
-                  aria-hidden="true"
-                />
+              {item.id === 'pendencias' && minhasPendenciasCount > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-white text-[#D94E34] text-[10px] font-bold">
+                  {minhasPendenciasCount}
+                </span>
+              ) : (
+                active && (
+                  <span
+                    className="inline-block w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-white"
+                    aria-hidden="true"
+                  />
+                )
               )}
             </button>
           );
@@ -325,8 +343,22 @@ const AppShell: React.FC = () => {
             </div>
           </div>
 
-          {/* Indicador de Sincronizacao em Tempo Real */}
+          {/* Indicador de Sincronizacao em Tempo Real + Sino */}
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('pendencias')}
+              title="Minhas Pendências e Notificações"
+              className="relative p-1.5 rounded-md border border-[#E2E8F0] text-[#1E1E1E] hover:bg-[#F8F9FA]"
+            >
+              <Bell className="w-4 h-4" />
+              {minhasPendenciasCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D94E34] text-white text-[10px] font-bold flex items-center justify-center">
+                  {minhasPendenciasCount}
+                </span>
+              )}
+            </button>
+
             <div
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border ${
                 realtimeStatus === 'connected'
@@ -374,6 +406,10 @@ const AppShell: React.FC = () => {
               tituloPeriodo={tituloPeriodo}
               onNovaDespesa={openNovaDespesa}
             />
+          )}
+
+          {activeTab === 'pendencias' && (
+            <PendenciasView onAbrirDespesa={openEditarDespesa} />
           )}
 
           {activeTab === 'fixas' && (
