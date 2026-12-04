@@ -405,6 +405,7 @@ const AppShell: React.FC = () => {
               despesasFiltradas={despesasPeriodo}
               tituloPeriodo={tituloPeriodo}
               onNovaDespesa={openNovaDespesa}
+              onEditarDespesa={openEditarDespesa}
             />
           )}
 

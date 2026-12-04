@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Plus, Power, Users, Wallet } from 'lucide-react';
+import { Plus, Power, Users, Wallet, Edit2, Trash2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useFinanceiro } from '../context/FinanceiroContext';
 import type { CentroCusto } from '../types/financeiro';
+import { formatCurrency } from '../utils/formatters';
 
 export const ConfiguracoesView: React.FC = () => {
   const {
@@ -11,6 +12,8 @@ export const ConfiguracoesView: React.FC = () => {
     centrosCusto,
     participantes,
     usuarios,
+    despesas,
+    despesaRateios,
     hasPerm,
     registrarAuditoria,
     refreshAll,
@@ -94,7 +97,7 @@ export const ConfiguracoesView: React.FC = () => {
     patch: Partial<
       Pick<
         CentroCusto,
-        'triagem_usuario_id' | 'aprovador_padrao_id' | 'pagador_padrao_id' | 'orcamento_mensal'
+        'nome' | 'triagem_usuario_id' | 'aprovador_padrao_id' | 'pagador_padrao_id' | 'orcamento_mensal'
       >
     >
   ) => {
@@ -103,6 +106,41 @@ export const ConfiguracoesView: React.FC = () => {
     await registrarAuditoria('centros_custo', 'config_fluxo', centro.id, {
       setor: centro.nome,
       ...patch,
+    });
+    await refreshAll();
+  };
+
+  const handleRenameCentro = async (centro: CentroCusto) => {
+    const novoNome = window.prompt(`Novo nome para o setor "${centro.nome}":`, centro.nome);
+    if (!novoNome || !novoNome.trim() || novoNome.trim() === centro.nome) return;
+    await updateCentroFluxo(centro, { nome: novoNome.trim() });
+  };
+
+  const handleDeleteCentro = async (centro: CentroCusto) => {
+    const despVinculadas = despesas.filter((d) => d.centro_custo_id === centro.id);
+    const rateiosVinculados = despesaRateios.filter((r) => r.centro_custo_id === centro.id);
+    const totalVinculos = despVinculadas.length + rateiosVinculados.length;
+    const valorImpactado = despVinculadas.reduce(
+      (acc, d) => acc + Number(d.valor_liquido || 0),
+      0
+    );
+
+    if (totalVinculos > 0) {
+      const confirmar = window.confirm(
+        `ATENÇÃO: O setor "${centro.nome}" possui ${despVinculadas.length} despesa(s) direta(s) (${formatCurrency(valorImpactado)}) e ${rateiosVinculados.length} linha(s) de rateio vinculada(s).\n\n` +
+          `Recomenda-se apenas INATIVAR o setor para preservar o histórico financeiro.\n\n` +
+          `Se continuar com a exclusão, esses lançamentos ficarão sem setor definido. Deseja excluir mesmo assim?`
+      );
+      if (!confirmar) return;
+    } else {
+      if (!window.confirm(`Deseja excluir definitivamente o setor "${centro.nome}"?`)) return;
+    }
+
+    const { error } = await supabase.from('centros_custo').delete().eq('id', centro.id);
+    if (error) return alert(`Erro ao excluir setor: ${error.message}`);
+    await registrarAuditoria('centros_custo', 'excluir', centro.id, {
+      nome: centro.nome,
+      despesas_vinculadas: despVinculadas.length,
     });
     await refreshAll();
   };
@@ -268,16 +306,34 @@ export const ConfiguracoesView: React.FC = () => {
                       className="w-28 px-2 py-1 text-xs text-right border border-[#E2E8F0] rounded bg-white disabled:bg-slate-100"
                     />
                   </td>
-                  <td className="py-2.5 px-3 text-right">
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
                     {canEdit && !c.is_geral_rateio && (
-                      <button
-                        type="button"
-                        onClick={() => toggleItem('centros_custo', c.id, c.ativo)}
-                        className="p-1 text-[#5A5E66] hover:text-[#D94E34]"
-                        title={c.ativo ? 'Inativar' : 'Reativar'}
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRenameCentro(c)}
+                          className="p-1 text-[#5A5E66] hover:text-[#1E1E1E]"
+                          title="Renomear setor"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleItem('centros_custo', c.id, c.ativo)}
+                          className="p-1 text-[#5A5E66] hover:text-[#D94E34]"
+                          title={c.ativo ? 'Inativar' : 'Reativar'}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCentro(c)}
+                          className="p-1 text-[#5A5E66] hover:text-[#D94E34]"
+                          title="Excluir setor"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
