@@ -193,15 +193,17 @@ const AppShell: React.FC = () => {
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-[#1E1E1E] text-white">
       {/* Logo */}
-      <div className="bg-white px-5 py-5 border-b-2 border-[#D94E34] flex flex-col items-center text-center">
-        <img
-          src="/logo-sem-fundo.png"
-          alt="Razuk & Martins"
-          className="h-16 w-auto max-w-[200px] object-contain mb-1.5"
-        />
-        <span className="text-[10px] uppercase tracking-[0.2em] text-[#5A5E66] font-semibold">
-          Gestão Financeira
-        </span>
+      <div className="p-3 border-b border-white/10">
+        <div className="bg-white rounded-lg border border-[#E2E8F0] px-4 py-4 flex flex-col items-center text-center shadow-sm">
+          <img
+            src="/logo-sem-fundo.png"
+            alt="Razuk & Martins"
+            className="h-14 w-auto max-w-[190px] object-contain mb-1.5"
+          />
+          <span className="text-[10px] uppercase tracking-[0.2em] text-[#5A5E66] font-semibold">
+            Gestão Financeira
+          </span>
+        </div>
       </div>
 
       {/* Navegacao */}
