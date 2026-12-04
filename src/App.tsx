@@ -202,7 +202,7 @@ const AppShell: React.FC = () => {
     setModalOpen(true);
   };
 
-  const SidebarContent = () => (
+  const sidebarElement = (
     <div className="flex flex-col h-full bg-[#1E1E1E] text-white">
       {/* Logo */}
       <div className="bg-white px-5 py-5 border-b-2 border-[#D94E34] border-r border-r-[#E2E8F0] flex flex-col items-center text-center">
@@ -280,14 +280,14 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen bg-[#F8F9FA] flex">
       {/* Sidebar Desktop */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        <SidebarContent />
+        {sidebarElement}
       </aside>
 
       {/* Sidebar Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="w-64 h-full">
-            <SidebarContent />
+            {sidebarElement}
           </div>
           <div
             className="flex-1 bg-black/50"

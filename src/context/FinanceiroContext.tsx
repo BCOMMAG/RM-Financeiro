@@ -78,7 +78,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const reloadTimerRef = useRef<number | null>(null);
   const sessionTrackerRef = useRef<{ userId: string; version: number } | null>(null);
 
-  const loadData = useCallback(async (activeSession: Session | null) => {
+  const loadData = useCallback(async (activeSession: Session | null, silent = false) => {
     if (!activeSession) {
       setCurrentUser(null);
       setAccessDenied(false);
@@ -86,7 +86,7 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       return;
     }
 
-    setDataLoading(true);
+    if (!silent) setDataLoading(true);
     setSchemaNotExposed(false);
 
     try {
@@ -263,8 +263,8 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         window.clearTimeout(reloadTimerRef.current);
       }
       reloadTimerRef.current = window.setTimeout(() => {
-        loadData(session);
-      }, 250);
+        loadData(session, true);
+      }, 300);
     };
 
     const channel = supabase
