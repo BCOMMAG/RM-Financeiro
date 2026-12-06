@@ -292,6 +292,7 @@ export const ConfiguracoesView: React.FC = () => {
                   </td>
                   <td className="py-2.5 px-3 text-right">
                     <input
+                      key={`cc-orc-${c.id}-${c.orcamento_mensal}`}
                       type="number"
                       min="0"
                       step="50"
@@ -386,6 +387,7 @@ export const ConfiguracoesView: React.FC = () => {
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <input
+                    key={`cat-orc-${c.id}-${c.orcamento_mensal}`}
                     type="number"
                     min="0"
                     step="50"

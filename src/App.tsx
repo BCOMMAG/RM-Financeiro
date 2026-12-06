@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Repeat,
@@ -79,21 +79,22 @@ const AppShell: React.FC = () => {
     [notificacoes, currentUser]
   );
 
-  const now = new Date();
+  const [initialNow] = useState(() => new Date());
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
-  const [mesFiltro, setMesFiltro] = useState<number | 'todos'>(now.getMonth() + 1);
-  const [anoFiltro, setAnoFiltro] = useState<number>(now.getFullYear());
+  const [mesFiltro, setMesFiltro] = useState<number | 'todos'>(initialNow.getMonth() + 1);
+  const [anoFiltro, setAnoFiltro] = useState<number>(initialNow.getFullYear());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTipo, setModalTipo] = useState<TipoDespesa>('variavel');
   const [despesaEdit, setDespesaEdit] = useState<Despesa | null>(null);
 
+  const currentYear = initialNow.getFullYear();
   const anosDisponiveis = useMemo(() => {
-    const set = new Set<number>([now.getFullYear(), 2026]);
+    const set = new Set<number>([currentYear, 2026]);
     for (const d of despesas) set.add(d.competencia_ano);
     return Array.from(set).sort((a, b) => b - a);
-  }, [despesas, now]);
+  }, [despesas, currentYear]);
 
   const despesasPeriodo = useMemo(() => {
     return despesas.filter((d) => {
@@ -112,6 +113,12 @@ const AppShell: React.FC = () => {
     () => NAV_ITEMS.filter((item) => (!item.perm ? true : hasPerm(item.perm))),
     [hasPerm]
   );
+
+  useEffect(() => {
+    if (visibleNav.length > 0 && !visibleNav.some((n) => n.id === activeTab)) {
+      setActiveTab(visibleNav[0].id);
+    }
+  }, [visibleNav, activeTab]);
 
   if (authLoading || (session && dataLoading && !currentUser && !accessDenied && !schemaNotExposed)) {
     return (

@@ -35,16 +35,18 @@ export const RateioView: React.FC<RateioViewProps> = ({
   );
 
   const [percentuais, setPercentuais] = useState<Record<string, string>>({});
+  const [isDirty, setIsDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   useEffect(() => {
+    if (isDirty) return;
     const map: Record<string, string> = {};
     for (const c of centrosRateaveis) {
       map[c.id] = String(c.percentual_rateio_padrao ?? 0);
     }
     setPercentuais(map);
-  }, [centrosRateaveis]);
+  }, [centrosRateaveis, isDirty]);
 
   const somaPercentuais = centrosRateaveis.reduce(
     (acc, c) => acc + (Number(String(percentuais[c.id] ?? 0).replace(',', '.')) || 0),
@@ -77,6 +79,7 @@ export const RateioView: React.FC<RateioViewProps> = ({
       await registrarAuditoria('centros_custo', 'rateio_padrao', null, {
         percentuais,
       });
+      setIsDirty(false);
       await refreshAll();
       setFeedback({ type: 'ok', msg: 'Configuração de Rateio Padrão salva e sincronizada!' });
     } catch (err: unknown) {
@@ -224,9 +227,10 @@ export const RateioView: React.FC<RateioViewProps> = ({
                     max="100"
                     disabled={!canEditPadrao}
                     value={percentuais[c.id] ?? '0'}
-                    onChange={(e) =>
-                      setPercentuais((prev) => ({ ...prev, [c.id]: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setIsDirty(true);
+                      setPercentuais((prev) => ({ ...prev, [c.id]: e.target.value }));
+                    }}
                     className="w-full px-3 py-1.5 pr-7 text-xs font-bold text-right border border-[#E2E8F0] rounded-md bg-white disabled:bg-slate-100 disabled:text-[#5A5E66]"
                   />
                   <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[#5A5E66]">

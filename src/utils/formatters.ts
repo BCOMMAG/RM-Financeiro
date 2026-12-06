@@ -45,3 +45,31 @@ export function formatDateTimeBR(dateStr: string | null | undefined): string {
 export function getMonthName(mes: number): string {
   return MESES_PT[mes - 1] ?? `Mês ${mes}`;
 }
+
+/**
+ * Converte string monetária em formatos BR ("R$ 1.234,56", "1234,56")
+ * ou US ("1234.56") para número decimal seguro.
+ */
+export function parseCurrencyInput(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  const s = String(raw ?? '').replace(/R\$/gi, '').replace(/\s+/g, '').trim();
+  if (!s) return 0;
+
+  // Se tiver vírgula e ponto (ex: "1.234,56"), ponto é milhar e vírgula é decimal
+  if (s.includes(',') && s.includes('.')) {
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      const normalized = s.replace(/\./g, '').replace(',', '.');
+      return Number(normalized) || 0;
+    }
+    const normalized = s.replace(/,/g, '');
+    return Number(normalized) || 0;
+  }
+
+  if (s.includes(',')) {
+    return Number(s.replace(',', '.')) || 0;
+  }
+
+  return Number(s) || 0;
+}

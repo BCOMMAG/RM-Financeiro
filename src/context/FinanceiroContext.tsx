@@ -228,19 +228,26 @@ export const FinanceiroProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   useEffect(() => {
     let mounted = true;
+    let initialHandled = false;
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
+      initialHandled = true;
       setSession(data.session);
       setAuthLoading(false);
       loadData(data.session);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+      if (event === 'INITIAL_SESSION' && initialHandled) return;
+      if (event === 'TOKEN_REFRESHED') {
+        setSession(nextSession);
+        return;
+      }
       setSession(nextSession);
       setAuthLoading(false);
-      loadData(nextSession);
+      loadData(nextSession, event === 'SIGNED_IN' && sessionTrackerRef.current !== null);
     });
 
     return () => {

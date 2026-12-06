@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Plus, Trash2, Upload, FileText, AlertCircle, Clock, RotateCcw } from 'lucide-react';
 import { supabase, STORAGE_BUCKET } from '../lib/supabase';
 import { useFinanceiro } from '../context/FinanceiroContext';
@@ -10,7 +10,12 @@ import type {
   StatusDespesa,
   TipoDespesa,
 } from '../types/financeiro';
-import { formatCurrency, formatDateTimeBR, MESES_PT } from '../utils/formatters';
+import {
+  formatCurrency,
+  formatDateTimeBR,
+  MESES_PT,
+  parseCurrencyInput,
+} from '../utils/formatters';
 import { sincronizarNotificacoesDespesa } from '../utils/notificacoes';
 
 interface DespesaModalProps {
@@ -122,8 +127,45 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     return Array.from(map.values()).sort((a, b) => a.nome.localeCompare(b.nome));
   }, [participantes, usuariosAtivosVisiveis]);
 
+  // Ref com snapshot atualizado do contexto para inicializar o formulario apenas ao abrir
+  const initDataRef = useRef({
+    tipoPadrao,
+    despesaEdit,
+    categorias,
+    formasPagamento,
+    centroGeral,
+    centrosCusto,
+    centrosEspecificos,
+    currentUser,
+    despesaRateios,
+  });
+  initDataRef.current = {
+    tipoPadrao,
+    despesaEdit,
+    categorias,
+    formasPagamento,
+    centroGeral,
+    centrosCusto,
+    centrosEspecificos,
+    currentUser,
+    despesaRateios,
+  };
+
   useEffect(() => {
     if (!open) return;
+
+    const {
+      tipoPadrao: tPadrao,
+      despesaEdit: editItem,
+      categorias: cats,
+      formasPagamento: fps,
+      centroGeral: cGeral,
+      centrosCusto: ccs,
+      centrosEspecificos: cEspecs,
+      currentUser: curUser,
+      despesaRateios: dRats,
+    } = initDataRef.current;
+
     setErrorMsg(null);
     setComprovanteFile(null);
     setComprovantePgtoFile(null);
@@ -132,78 +174,95 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
     setShowQuickSolic(false);
     setShowQuickForma(false);
 
-    if (despesaEdit) {
-      setTipo(despesaEdit.tipo);
-      setDataLancamento(despesaEdit.data_lancamento);
-      setDataVencimento(despesaEdit.data_vencimento ?? '');
-      setCompetenciaMes(despesaEdit.competencia_mes);
-      setCompetenciaAno(despesaEdit.competencia_ano);
-      setFornecedorId(despesaEdit.fornecedor_id ?? '');
-      setCategoriaId(despesaEdit.categoria_id ?? '');
-      setSolicitante(despesaEdit.solicitante);
-      setSolicitanteUsuarioId(despesaEdit.solicitante_usuario_id ?? '');
-      setAprovadorUsuarioId(despesaEdit.aprovador_usuario_id ?? '');
-      setPagadorUsuarioId(despesaEdit.pagador_usuario_id ?? '');
-      setDescricao(despesaEdit.descricao);
-      setValorLiquido(String(despesaEdit.valor_liquido ?? 0));
-      setStatus(despesaEdit.status);
-      setMotivoDevolucao(despesaEdit.motivo_devolucao ?? '');
-      setFormaPagamentoId(despesaEdit.forma_pagamento_id ?? '');
-      setModoRateio(despesaEdit.modo_rateio);
-      setCentroCustoId(despesaEdit.centro_custo_id ?? '');
-      setParcelaAtual(despesaEdit.parcela_atual ? String(despesaEdit.parcela_atual) : '');
-      setParcelaTotal(despesaEdit.parcela_total ? String(despesaEdit.parcela_total) : '');
-      setReembolsoPara(despesaEdit.reembolso_para ?? '');
-      setObservacoes(despesaEdit.observacoes ?? '');
-      setComprovantePath(despesaEdit.comprovante_path ?? null);
-      setComprovantePgtoPath(despesaEdit.comprovante_pagamento_path ?? null);
+    if (editItem) {
+      setTipo(editItem.tipo);
+      setDataLancamento(editItem.data_lancamento);
+      setDataVencimento(editItem.data_vencimento ?? '');
+      setCompetenciaMes(editItem.competencia_mes);
+      setCompetenciaAno(editItem.competencia_ano);
+      setFornecedorId(editItem.fornecedor_id ?? '');
+      setCategoriaId(editItem.categoria_id ?? '');
+      setSolicitante(editItem.solicitante);
+      setSolicitanteUsuarioId(editItem.solicitante_usuario_id ?? '');
+      setAprovadorUsuarioId(editItem.aprovador_usuario_id ?? '');
+      setPagadorUsuarioId(editItem.pagador_usuario_id ?? '');
+      setDescricao(editItem.descricao);
+      setValorLiquido(String(editItem.valor_liquido ?? 0).replace('.', ','));
+      setStatus(editItem.status);
+      setMotivoDevolucao(editItem.motivo_devolucao ?? '');
+      setFormaPagamentoId(editItem.forma_pagamento_id ?? '');
+      setModoRateio(editItem.modo_rateio);
+      setCentroCustoId(editItem.centro_custo_id ?? '');
+      setParcelaAtual(editItem.parcela_atual ? String(editItem.parcela_atual) : '');
+      setParcelaTotal(editItem.parcela_total ? String(editItem.parcela_total) : '');
+      setReembolsoPara(editItem.reembolso_para ?? '');
+      setObservacoes(editItem.observacoes ?? '');
+      setComprovantePath(editItem.comprovante_path ?? null);
+      setComprovantePgtoPath(editItem.comprovante_pagamento_path ?? null);
 
-      const existingRat = despesaRateios
-        .filter((r) => r.despesa_id === despesaEdit.id)
+      const existingRat = dRats
+        .filter((r) => r.despesa_id === editItem.id)
         .map((r: DespesaRateio) => ({
           key: r.id,
           centro_custo_id: r.centro_custo_id ?? '',
           participante_nome: r.participante_nome ?? '',
           percentual: String(r.percentual),
         }));
-      setRateioLinhas(existingRat);
+      setRateioLinhas(
+        existingRat.length > 0
+          ? existingRat
+          : [
+              {
+                key: crypto.randomUUID(),
+                centro_custo_id: cEspecs[0]?.id ?? '',
+                participante_nome: '',
+                percentual: '50',
+              },
+              {
+                key: crypto.randomUUID(),
+                centro_custo_id: cEspecs[1]?.id ?? cEspecs[0]?.id ?? '',
+                participante_nome: '',
+                percentual: '50',
+              },
+            ]
+      );
     } else {
       const now = new Date();
-      setTipo(tipoPadrao);
+      setTipo(tPadrao);
       setDataLancamento(now.toISOString().slice(0, 10));
       setDataVencimento('');
       setCompetenciaMes(now.getMonth() + 1);
       setCompetenciaAno(now.getFullYear());
       setFornecedorId('');
-      setCategoriaId(categorias.find((c) => c.ativo)?.id ?? '');
-      setSolicitante(currentUser?.oculto ? 'Diretoria' : currentUser?.nome ?? '');
-      setSolicitanteUsuarioId(currentUser?.oculto ? '' : currentUser?.id ?? '');
+      setCategoriaId(cats.find((c) => c.ativo)?.id ?? '');
+      setSolicitante(curUser?.oculto ? 'Diretoria' : curUser?.nome ?? '');
+      setSolicitanteUsuarioId(curUser?.oculto ? '' : curUser?.id ?? '');
       setDescricao('');
       setValorLiquido('');
       setStatus('Solicitado');
       setMotivoDevolucao('');
-      setFormaPagamentoId(formasPagamento.find((f) => f.ativo)?.id ?? '');
+      setFormaPagamentoId(fps.find((f) => f.ativo)?.id ?? '');
 
       const restritoASetor =
-        currentUser &&
-        currentUser.nivel !== 'master_admin' &&
-        currentUser.nivel !== 'gerente' &&
-        currentUser.setores_permitidos.length > 0;
+        curUser &&
+        curUser.nivel !== 'master_admin' &&
+        curUser.nivel !== 'gerente' &&
+        curUser.setores_permitidos.length > 0;
 
       if (restritoASetor) {
-        const ccId = currentUser.setores_permitidos[0] ?? '';
-        const cc = centrosCusto.find((x) => x.id === ccId);
+        const ccId = curUser.setores_permitidos[0] ?? '';
+        const cc = ccs.find((x) => x.id === ccId);
         setModoRateio('unico');
         setCentroCustoId(ccId);
         setAprovadorUsuarioId(cc?.aprovador_padrao_id ?? cc?.triagem_usuario_id ?? '');
         setPagadorUsuarioId(cc?.pagador_padrao_id ?? '');
       } else {
         setModoRateio('padrao');
-        setCentroCustoId(centroGeral?.id ?? '');
+        setCentroCustoId(cGeral?.id ?? '');
         setAprovadorUsuarioId(
-          centroGeral?.aprovador_padrao_id ?? centroGeral?.triagem_usuario_id ?? ''
+          cGeral?.aprovador_padrao_id ?? cGeral?.triagem_usuario_id ?? ''
         );
-        setPagadorUsuarioId(centroGeral?.pagador_padrao_id ?? '');
+        setPagadorUsuarioId(cGeral?.pagador_padrao_id ?? '');
       }
 
       setParcelaAtual('');
@@ -215,34 +274,23 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
       setRateioLinhas([
         {
           key: crypto.randomUUID(),
-          centro_custo_id: centrosEspecificos[0]?.id ?? '',
+          centro_custo_id: cEspecs[0]?.id ?? '',
           participante_nome: '',
           percentual: '50',
         },
         {
           key: crypto.randomUUID(),
-          centro_custo_id: centrosEspecificos[1]?.id ?? centrosEspecificos[0]?.id ?? '',
+          centro_custo_id: cEspecs[1]?.id ?? cEspecs[0]?.id ?? '',
           participante_nome: '',
           percentual: '50',
         },
       ]);
     }
-  }, [
-    open,
-    despesaEdit,
-    tipoPadrao,
-    categorias,
-    formasPagamento,
-    centroGeral,
-    centrosCusto,
-    centrosEspecificos,
-    currentUser,
-    despesaRateios,
-  ]);
+  }, [open, despesaEdit?.id]);
 
   if (!open) return null;
 
-  const valorNum = Number(String(valorLiquido).replace(',', '.')) || 0;
+  const valorNum = parseCurrencyInput(valorLiquido);
   const somaRateio = rateioLinhas.reduce(
     (acc, l) => acc + (Number(String(l.percentual).replace(',', '.')) || 0),
     0
@@ -811,12 +859,16 @@ export const DespesaModal: React.FC<DespesaModalProps> = ({
                 Valor Líquido (R$) *
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 required
                 value={valorLiquido}
                 onChange={(e) => setValorLiquido(e.target.value)}
+                onBlur={() => {
+                  if (valorLiquido.trim() !== '') {
+                    setValorLiquido(valorNum.toFixed(2).replace('.', ','));
+                  }
+                }}
                 placeholder="0,00"
                 className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-md bg-white focus:outline-none focus:border-[#D94E34] font-semibold"
               />

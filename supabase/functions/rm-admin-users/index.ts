@@ -68,14 +68,26 @@ Deno.serve(async (req) => {
     const { action, email, password, nome, usuario_id } = body;
 
     if (action === 'create_user') {
+      const cleanEmail = String(email).trim().toLowerCase();
       const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-        email: String(email).trim().toLowerCase(),
+        email: cleanEmail,
         password: String(password),
         email_confirm: true,
         user_metadata: { nome: String(nome || '').trim() },
       });
 
       if (createErr) {
+        // Caso o usuario ja exista no Auth (ex.: de outro projeto no mesmo Supabase), vincula-o
+        const { data: listData } = await adminClient.auth.admin.listUsers();
+        const existing = listData?.users?.find(
+          (u) => u.email?.toLowerCase() === cleanEmail
+        );
+        if (existing) {
+          return new Response(JSON.stringify({ user_id: existing.id, already_existed: true }), {
+            status: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
         return new Response(JSON.stringify({ error: createErr.message }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },

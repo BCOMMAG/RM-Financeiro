@@ -77,7 +77,12 @@ export const DespesasView: React.FC<DespesasViewProps> = ({
       .filter((d) => d.tipo === tipo)
       .filter((d) => (filtroStatus === 'todos' ? true : d.status === filtroStatus))
       .filter((d) => (filtroCategoria === 'todos' ? true : d.categoria_id === filtroCategoria))
-      .filter((d) => (filtroSetor === 'todos' ? true : d.centro_custo_id === filtroSetor))
+      .filter((d) => {
+        if (filtroSetor === 'todos') return true;
+        if (filtroSetor === 'padrao') return d.modo_rateio === 'padrao';
+        if (filtroSetor === 'personalizado') return d.modo_rateio === 'personalizado';
+        return d.modo_rateio === 'unico' && d.centro_custo_id === filtroSetor;
+      })
       .filter((d) => (filtroFornecedor === 'todos' ? true : d.fornecedor_id === filtroFornecedor))
       .filter((d) => {
         if (!apenasMinhasPendencias || !currentUser) return true;
@@ -447,11 +452,15 @@ export const DespesasView: React.FC<DespesasViewProps> = ({
           className="px-2.5 py-2 text-xs border border-[#E2E8F0] rounded-md bg-white"
         >
           <option value="todos">Todos setores</option>
-          {centrosCusto.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.nome}
-            </option>
-          ))}
+          <option value="padrao">Rateio Geral (Padrão)</option>
+          <option value="personalizado">Rateio Diferenciado</option>
+          {centrosCusto
+            .filter((c) => !c.is_geral_rateio)
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+              </option>
+            ))}
         </select>
 
         <select
